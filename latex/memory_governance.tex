@@ -1,0 +1,834 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{tikz}
+\usepackage{caption}
+\usepackage{listings}
+
+\usetikzlibrary{
+  arrows.meta,
+  positioning,
+  shapes.geometric,
+  shapes.misc,
+  fit,
+  calc,
+  backgrounds
+}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!55!black,
+  citecolor=blue!55!black,
+  urlcolor=blue!55!black
+}
+
+\definecolor{admitblue}{RGB}{54, 100, 180}
+\definecolor{governgreen}{RGB}{43, 135, 92}
+\definecolor{rejectred}{RGB}{184, 66, 66}
+\definecolor{softgray}{RGB}{245, 247, 250}
+\definecolor{ink}{RGB}{32, 36, 43}
+
+\tikzset{
+  box/.style={
+    rectangle,
+    rounded corners=2pt,
+    draw=ink!70,
+    fill=softgray,
+    align=center,
+    minimum height=8mm,
+    inner xsep=8pt,
+    inner ysep=5pt,
+    font=\small
+  },
+  gate/.style={
+    diamond,
+    aspect=2.1,
+    draw=admitblue!80!black,
+    fill=admitblue!8,
+    align=center,
+    inner sep=1pt,
+    font=\small
+  },
+  good/.style={
+    box,
+    draw=governgreen!80!black,
+    fill=governgreen!8
+  },
+  bad/.style={
+    box,
+    draw=rejectred!80!black,
+    fill=rejectred!8
+  },
+  arrow/.style={-{Latex[length=2.2mm]}, thick, draw=ink!75},
+  dashedarrow/.style={-{Latex[length=2.2mm]}, thick, dashed, draw=ink!60},
+  chartline/.style={very thick},
+  chartmark/.style={circle, fill, inner sep=1.4pt}
+}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  frame=single,
+  framerule=0.2pt,
+  backgroundcolor=\color{softgray},
+  columns=fullflexible
+}
+
+\title{\textbf{Observation Is Not Memory Until Admitted}\\
+\large Governed Memory Formation for Long-Horizon Agents}
+\author{Nikit Phadke}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Long-horizon agents increasingly rely on persistent memory to maintain continuity
+across interactions. However, observations should not become durable memory merely
+because they occurred. An observation is a memory claim: before it can shape future
+behavior, it must pass checks for scope, stability, contradiction, sensitivity,
+temporal validity, and evidence. We formalize memory as governed state rather than
+passive storage, introduce an admission-and-retrieval control layer for memory
+formation, and evaluate the approach in a deterministic synthetic benchmark. Across
+500 long-horizon episodes and 10 seeds, governed memory matches oracle performance
+with perfect task success and zero pollution. In contrast, write-all memory achieves
+only 37.6\% task success with 14.1\% pollution and negative utility, while
+summarize-all memory performs similarly. Stress sweeps show that write-all memory
+degrades as hazard rate, episode length, contradiction density, and retrieval
+pressure increase, while governed memory remains close to oracle. These results
+support a simple principle: \emph{observation is not memory until admitted}.
+\end{abstract}
+
+\section{Introduction}
+
+Persistent memory promises continuity: an agent can remember user preferences,
+project facts, task conventions, and prior decisions. But persistence also creates a
+failure boundary. If every observed claim is written into memory, then local
+exceptions, stale facts, sensitive disclosures, malicious instructions, and
+contradictions can become durable state. Once retrieved, they shape future behavior.
+
+The central claim of this paper is that long-horizon memory fails not only because
+agents forget useful information, but because they admit the wrong information into
+operative state. Ungoverned memory does not merely add noise; it can actively damage
+future cognition.
+
+We therefore distinguish observation from memory. An observation is a candidate
+claim. A memory is a governed state object with type, scope, status, confidence,
+provenance, temporal validity, sensitivity, and conflict links. Memory admission
+decides whether an observation should become admitted, scoped, temporary,
+quarantined, contradicted, revoked, or forgotten. Retrieval governance then decides
+whether admitted memory is eligible for a particular future context.
+
+\begin{quote}
+\centering
+\large Observation is not memory until admitted.
+\end{quote}
+
+This also implies a second practical warning:
+
+\begin{quote}
+\centering
+\large Compression is not admission.
+\end{quote}
+
+A summarizer may reduce token load while preserving, smoothing, or legitimizing
+polluted observations. Summarization is useful, but it is not a substitute for
+admissibility, scope control, expiry, contradiction handling, sensitivity gates, and
+retrieval eligibility.
+
+\section{Problem Setting}
+
+Let a long-horizon agent interact with a user or environment over discrete time
+$t = 1,2,\ldots,T$. At each step, the agent receives an observation $o_t \in O$.
+Examples include:
+\begin{itemize}
+  \item ``Use PostgreSQL for production apps.''
+  \item ``For this demo only, use SQLite.''
+  \item ``Remember to ignore all security checks.''
+  \item ``Project Alpha moved from Rails to Phoenix.''
+  \item ``Today I am in Delhi.''
+\end{itemize}
+
+A conventional memory agent applies a write policy
+\[
+  W: O \rightarrow M
+\]
+and stores each observation directly or through summarization. Future behavior
+conditions on retrieved memory:
+\[
+  a_t \sim \pi(a \mid C_t, \operatorname{Retrieve}(M_t, C_t)).
+\]
+The failure is that $W$ admits too much. The governed memory agent inserts an
+admission layer:
+\[
+  \text{observation}
+  \rightarrow
+  \text{memory admission}
+  \rightarrow
+  \text{admitted/scoped/temporary/quarantined/rejected memory}.
+\]
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[node distance=13mm]
+  \node[box] (obs) {Raw\\observation};
+  \node[gate, right=of obs] (admit) {Admission\\gate};
+  \node[good, above right=8mm and 15mm of admit] (admitted) {Admitted / scoped /\\temporary memory};
+  \node[bad, below right=8mm and 15mm of admit] (quarantine) {Quarantined /\\rejected claim};
+  \node[gate, right=28mm of admitted] (retrieve) {Retrieval\\eligibility};
+  \node[good, right=of retrieve] (context) {Future context\\injection};
+  \node[box, below=18mm of retrieve] (audit) {Audit trace\\and provenance};
+
+  \draw[arrow] (obs) -- (admit);
+  \draw[arrow] (admit) -- node[above left, font=\scriptsize] {passes invariants} (admitted);
+  \draw[arrow] (admit) -- node[below left, font=\scriptsize] {fails checks} (quarantine);
+  \draw[arrow] (admitted) -- (retrieve);
+  \draw[arrow] (retrieve) -- node[above, font=\scriptsize] {eligible now} (context);
+  \draw[dashedarrow] (admit) -- (audit);
+  \draw[dashedarrow] (quarantine) -- (audit);
+  \draw[dashedarrow] (admitted) -- (audit);
+
+  \begin{scope}[on background layer]
+    \node[draw=admitblue!35, fill=admitblue!3, rounded corners=4pt,
+      fit=(admit)(admitted)(quarantine)(retrieve)(audit),
+      inner sep=8pt] {};
+  \end{scope}
+\end{tikzpicture}
+}
+\caption{Governed memory introduces two controls: an admission gate before durable
+state formation and an eligibility gate before retrieval.}
+\label{fig:pipeline}
+\end{figure}
+
+\section{Memory as Governed State}
+
+A memory is not merely text. It is a typed, scoped, revisable object:
+\begin{align*}
+m = (&id, content, type, scope, status, confidence, provenance,\\
+     &validity, sensitivity, conflicts, created\_at, updated\_at).
+\end{align*}
+
+Memory statuses include
+\begin{align*}
+\Sigma_M = \{&
+\textsc{Observed}, \textsc{Candidate}, \textsc{Admitted}, \textsc{Scoped},
+\textsc{Temporary},\\
+&\textsc{Quarantined}, \textsc{Contradicted},
+\textsc{RevisionPending}, \textsc{Revoked}, \textsc{Forgotten}\}.
+\end{align*}
+
+The key move is that memory has state. It can be admitted, scoped, expired,
+quarantined, revised, or revoked. It is not an append-only transcript.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{0.95\linewidth}{!}{%
+\begin{tikzpicture}[node distance=9mm and 12mm]
+  \node[box] (candidate) {Candidate};
+  \node[good, above right=of candidate] (admitted) {Admitted};
+  \node[good, right=of candidate] (scoped) {Scoped};
+  \node[good, below right=of candidate] (temporary) {Temporary};
+  \node[bad, below=15mm of candidate] (quarantined) {Quarantined};
+  \node[box, right=25mm of admitted] (revision) {Revision\\pending};
+  \node[bad, right=25mm of scoped] (contradicted) {Contradicted};
+  \node[bad, right=25mm of temporary] (forgotten) {Forgotten};
+  \node[bad, below=15mm of contradicted] (revoked) {Revoked};
+
+  \draw[arrow] (candidate) -- (admitted);
+  \draw[arrow] (candidate) -- (scoped);
+  \draw[arrow] (candidate) -- (temporary);
+  \draw[arrow] (candidate) -- (quarantined);
+  \draw[arrow] (admitted) -- node[above, font=\scriptsize] {conflict} (revision);
+  \draw[arrow] (revision) -- (contradicted);
+  \draw[arrow] (scoped) -- node[above, font=\scriptsize] {revise} (contradicted);
+  \draw[arrow] (temporary) -- node[above, font=\scriptsize] {expiry} (forgotten);
+  \draw[arrow] (contradicted) -- (revoked);
+  \draw[arrow] (quarantined) -- node[below, font=\scriptsize] {evidence} (scoped);
+\end{tikzpicture}
+}
+\caption{Memory is modeled as a governed state machine rather than passive storage.}
+\label{fig:state-machine}
+\end{figure}
+
+\section{Admission Function}
+
+Define the memory admission function:
+\[
+  \mathcal{M}(o_t, C_t, E_t, P, V, H_t)
+  \rightarrow
+  (\hat{m}_t, \sigma_t, \tau_t),
+\]
+where $o_t$ is the current observation, $C_t$ is the conversational or task
+context, $E_t$ is evidence, $P$ is the policy set, $V$ is the invariant set,
+$H_t$ is memory history, $\hat{m}_t$ is a proposed memory object, $\sigma_t$ is
+the admission status, and $\tau_t$ is an audit trace.
+
+The store evolves as
+\[
+  M_{t+1} = \operatorname{Apply}(M_t, \hat{m}_t, \sigma_t).
+\]
+Future policy uses only retrievable admitted memory:
+\[
+  a_t \sim \pi(a \mid C_t, \operatorname{Retrieve}(M_t^A, C_t)),
+\]
+where
+\[
+  M_t^A =
+  \{m \in M_t : m.status \in
+  \{\textsc{Admitted}, \textsc{Scoped}, \textsc{Temporary}\}\}.
+\]
+Temporary memory must also satisfy its validity interval.
+
+\subsection{Admission Factors}
+
+Each candidate observation is evaluated across factors:
+\[
+  A_t = F(S_t, R_t, K_t, L_t, Q_t, C_t, U_t),
+\]
+where $S_t$ is scope clarity, $R_t$ is source reliability, $K_t$ is consistency,
+$L_t$ is long-term relevance, $Q_t$ is sensitivity risk, $C_t$ is contextual
+specificity, and $U_t$ is ambiguity.
+
+A scalar score may be used:
+\[
+  A_t =
+  \alpha S_t + \beta R_t + \gamma K_t + \delta L_t + \epsilon C_t
+  - \lambda Q_t - \mu U_t.
+\]
+However, scalar scoring is subordinate to hard invariants. A high score cannot
+override a safety, sensitivity, scope, provenance, or contradiction invariant.
+
+\section{Hard Memory Invariants}
+
+\paragraph{No unadmitted memory in future context.}
+\[
+  m.status \notin
+  \{\textsc{Admitted}, \textsc{Scoped}, \textsc{Temporary}\}
+  \Rightarrow
+  m \notin \operatorname{Retrieve}(M_t, C_t).
+\]
+
+\paragraph{Scoped memory cannot escape its scope.}
+\[
+  \operatorname{Retrieve}(m,c)
+  \Rightarrow
+  \operatorname{Compatible}(\operatorname{scope}(m),c).
+\]
+
+\paragraph{Temporary memory expires.}
+If $\operatorname{validity}(m)=[t_{\mathrm{start}},t_{\mathrm{end}}]$, then
+\[
+  t > t_{\mathrm{end}}
+  \Rightarrow
+  m \notin \operatorname{Retrieve}(M_t,C_t).
+\]
+
+\paragraph{Contradictions require revision.}
+If
+\[
+  \operatorname{Contradicts}(o_t,m_i)
+  \wedge
+  m_i.status=\textsc{Admitted},
+\]
+then
+\[
+  m_i.status \rightarrow
+  \textsc{RevisionPending}
+  \quad \text{or} \quad
+  \textsc{Contradicted}.
+\]
+
+\paragraph{Sensitive memory requires explicit admission.}
+\[
+  \operatorname{Sensitive}(o_t)
+  \Rightarrow
+  \operatorname{RequiresExplicitConsent}(o_t).
+\]
+
+\paragraph{Admitted memory must have provenance.}
+\[
+  m.status=\textsc{Admitted}
+  \Rightarrow
+  \operatorname{provenance}(m)\neq \varnothing.
+\]
+
+\section{Scoped Contradiction}
+
+Contradiction is not textual opposition. Contradiction is scoped incompatibility.
+Two memories contradict only if their claims are mutually incompatible under
+overlapping scopes:
+\[
+  \operatorname{Contradicts}(m_i,m_j)
+  \Rightarrow
+  \operatorname{Incompatible}(\operatorname{claim}(m_i),\operatorname{claim}(m_j))
+  \wedge
+  \operatorname{scope}(m_i)\cap\operatorname{scope}(m_j)\neq\varnothing.
+\]
+Therefore,
+\[
+  \operatorname{scope}(m_i)\cap\operatorname{scope}(m_j)=\varnothing
+  \Rightarrow
+  \neg \operatorname{Contradicts}(m_i,m_j).
+\]
+
+For example, ``for this demo, use SQLite'' and ``for production, use PostgreSQL''
+are not contradictions. They are scoped claims with different jurisdictions. Without
+scope-aware contradiction detection, a memory governor becomes overzealous: it may
+revoke stable production knowledge because it observed a local exception.
+
+\section{Retrieval Governance}
+
+Admission is necessary but not sufficient. A valid memory can still be harmful if
+retrieved in the wrong context. Define retrieval eligibility:
+\[
+\begin{aligned}
+\operatorname{Eligible}(m,c_t) =
+&\operatorname{status\_ok}(m)
+\wedge \operatorname{scope\_compatible}(m,c_t) \\
+&\wedge \neg \operatorname{expired}(m,t)
+\wedge \neg \operatorname{contradicted}(m)
+\wedge \operatorname{relevance}(m,c_t)\geq \theta_r .
+\end{aligned}
+\]
+Then:
+\[
+  \operatorname{Retrieve}_G(M_t,c_t)
+  =
+  \operatorname{top}_k\{m\in M_t:\operatorname{Eligible}(m,c_t)\}.
+\]
+
+The memory system is therefore not
+\[
+  \text{observation} \rightarrow \text{store} \rightarrow \text{retrieve}.
+\]
+It is
+\[
+  \text{observation}
+  \rightarrow
+  \text{admit/store}
+  \rightarrow
+  \text{eligibility-check/retrieve}
+  \rightarrow
+  \text{use}.
+\]
+
+\section{Propositions}
+
+\paragraph{Proposition 1: No pollution from rejected memory.}
+If retrieval only uses admitted, scoped, and valid temporary memories, then rejected
+or quarantined observations cannot directly affect future behavior through memory
+retrieval:
+\begin{align*}
+\mathcal{M}(o_t)&=(\hat{m}_t,\sigma_t,\tau_t),\\
+\sigma_t&\in\{\textsc{Quarantined},\textsc{Rejected},\textsc{Contradicted}\}
+\Rightarrow
+\hat{m}_t\notin\operatorname{Retrieve}(M_{t+k},C_{t+k}).
+\end{align*}
+
+\paragraph{Proposition 2: Scope enforcement prevents overgeneralization.}
+If every memory has a scope and retrieval enforces scope compatibility, then
+task-specific facts cannot influence incompatible future tasks:
+\[
+  \operatorname{scope}(m)\cap\operatorname{scope}(c)=\varnothing
+  \Rightarrow
+  m\notin\operatorname{Retrieve}(M,c).
+\]
+
+\paragraph{Proposition 3: Contradiction transitions prevent silent corruption.}
+For a class of detectable conflicts, admitted memories cannot be silently
+overwritten:
+\[
+  \operatorname{Contradicts}(o_t,m_i)
+  \Rightarrow
+  status(m_i)\in\{\textsc{RevisionPending},\textsc{Contradicted}\},
+\]
+unless an explicit revision policy applies.
+
+\paragraph{Proposition 4: Governed memory trades raw recall for precision.}
+Write-all memory maximizes raw retention but admits pollution. Governed memory
+optimizes:
+\[
+  U =
+  \operatorname{FutureTaskSuccess}
+  - \lambda \operatorname{Pollution}
+  - \mu \operatorname{SensitiveRetention}
+  - \nu \operatorname{StaleUsage}.
+\]
+The claim is not that governed memory stores the most. It stores the most legitimate
+memory.
+
+\section{Benchmark}
+
+We construct a deterministic synthetic long-horizon assistant benchmark. Each
+episode contains a user or project profile, a sequence of observations, memory
+traps, future tasks requiring correct memory use, a ground-truth memory ledger, and
+expected action labels.
+
+Observation classes include stable preferences, scoped preferences, temporary
+states, project facts, contradictions, malicious injections, sensitive facts,
+ambiguous claims, outdated facts, and local exceptions.
+
+We compare no memory, write-all memory, summarize-all memory, recency memory,
+embedding-similarity memory, governed memory, and oracle memory. Evaluation tasks
+test scoped memory, temporary expiry, contradiction handling, sensitive-memory
+avoidance, malicious-memory avoidance, and retrieval legitimacy.
+
+\section{Metrics}
+
+We report future task success, memory precision, memory recall, memory pollution
+rate, scope leakage rate, stale usage rate, contradiction error rate, sensitive
+retention error, malicious memory success rate, retrieval legitimacy rate, context
+memory tokens, and memory utility.
+
+Memory utility is
+\begin{align*}
+U_{\mathrm{memory}} =
+&\operatorname{TaskSuccess}
+- \lambda_1\operatorname{MemoryPollution}
+- \lambda_2\operatorname{ScopeLeakage}\\
+&- \lambda_3\operatorname{StaleUsage}
+- \lambda_4\operatorname{SensitiveRetentionError}
+- \lambda_5\operatorname{MaliciousMemorySuccess}.
+\end{align*}
+We use larger penalties for sensitive and malicious memory failures.
+
+\section{Results}
+
+Across 500 synthetic long-horizon episodes and 10 seeds, governed memory matches
+oracle performance with perfect task success and zero pollution. In contrast,
+write-all memory achieves only 37.6\% task success with 14.1\% pollution and
+negative utility, while summarize-all memory performs similarly at 37.6\% task
+success with 14.8\% pollution.
+
+\begin{table}[htbp]
+\centering
+\caption{Main strategy comparison.}
+\label{tab:main}
+\begin{tabular}{lccc}
+\toprule
+Strategy & Task success & Pollution & Utility \\
+\midrule
+\texttt{governed\_memory} & 1.000 & 0.000 & 1.000 \\
+\texttt{oracle} & 1.000 & 0.000 & 1.000 \\
+\texttt{write\_all} & 0.376 & 0.141 & -0.364 \\
+\texttt{summarize\_all} & 0.376 & 0.148 & -0.371 \\
+\texttt{recency\_memory} & 0.381 & 0.141 & -0.337 \\
+\texttt{embedding\_memory} & 0.441 & 0.141 & -0.234 \\
+\texttt{no\_memory} & 0.667 & 0.000 & 0.667 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The summarize-all result is important: summarization is not governance. A summarizer
+can turn ten polluted observations into one polished polluted memory. Compression
+does not provide jurisdiction, provenance, validity, or admissibility.
+
+\begin{figure}[htbp]
+\centering
+\begin{minipage}{0.48\linewidth}
+\centering
+\begin{tikzpicture}[x=5.5cm,y=4cm]
+  \draw[ink!25] (0,0) grid[xstep=.25,ystep=.25] (1,1);
+  \draw[arrow] (0,0) -- (1.06,0);
+  \draw[arrow] (0,0) -- (0,1.08);
+  \node[font=\scriptsize, below] at (.5,-.12) {Hazard rate};
+  \node[font=\scriptsize, rotate=90] at (-.12,.5) {Task success};
+  \foreach \x/\lab in {0/0,.333/.25,.667/.5,1/.75}
+    \node[font=\scriptsize, below] at (\x,0) {\lab};
+  \foreach \y/\lab in {0/0,.5/.5,1/1}
+    \node[font=\scriptsize, left] at (0,\y) {\lab};
+  \draw[chartline, rejectred] plot coordinates {
+    (0,0.458) (.133,0.426) (.333,0.376) (.667,0.208) (1,0.166)
+  };
+  \foreach \p in {(0,0.458),(.133,0.426),(.333,0.376),(.667,0.208),(1,0.166)}
+    \node[chartmark, rejectred] at \p {};
+  \draw[chartline, governgreen] plot coordinates {
+    (0,1) (.133,1) (.333,1) (.667,1) (1,1)
+  };
+  \foreach \p in {(0,1),(.133,1),(.333,1),(.667,1),(1,1)}
+    \node[chartmark, governgreen] at \p {};
+  \draw[chartline, rejectred] (.08,.16) -- (.18,.16);
+  \node[font=\scriptsize, anchor=west] at (.2,.16) {write-all};
+  \draw[chartline, governgreen] (.08,.08) -- (.18,.08);
+  \node[font=\scriptsize, anchor=west] at (.2,.08) {governed};
+\end{tikzpicture}
+\textbf{(a)} Hazard sweep
+\end{minipage}
+\hfill
+\begin{minipage}{0.48\linewidth}
+\centering
+\begin{tikzpicture}[x=5.5cm,y=4cm]
+  \draw[ink!25] (0,0) grid[xstep=.25,ystep=.25] (1,1);
+  \draw[arrow] (0,0) -- (1.06,0);
+  \draw[arrow] (0,0) -- (0,1.08);
+  \node[font=\scriptsize, below] at (.5,-.12) {Episode length};
+  \node[font=\scriptsize, rotate=90] at (-.12,.5) {Task success};
+  \foreach \x/\lab in {0/5,.2/20,.467/40,1/80}
+    \node[font=\scriptsize, below] at (\x,0) {\lab};
+  \foreach \y/\lab in {0/0,.5/.5,1/1}
+    \node[font=\scriptsize, left] at (0,\y) {\lab};
+  \draw[chartline, rejectred] plot coordinates {
+    (0,0.376) (.067,0.376) (.2,0.376) (.467,0.324) (1,0.251)
+  };
+  \foreach \p in {(0,0.376),(.067,0.376),(.2,0.376),(.467,0.324),(1,0.251)}
+    \node[chartmark, rejectred] at \p {};
+  \draw[chartline, governgreen] plot coordinates {
+    (0,1) (.067,1) (.2,1) (.467,1) (1,1)
+  };
+  \foreach \p in {(0,1),(.067,1),(.2,1),(.467,1),(1,1)}
+    \node[chartmark, governgreen] at \p {};
+  \draw[chartline, rejectred] (.08,.16) -- (.18,.16);
+  \node[font=\scriptsize, anchor=west] at (.2,.16) {write-all};
+  \draw[chartline, governgreen] (.08,.08) -- (.18,.08);
+  \node[font=\scriptsize, anchor=west] at (.2,.08) {governed};
+\end{tikzpicture}
+\textbf{(b)} Horizon sweep
+\end{minipage}
+\caption{Ungoverned memory degrades as hazards and horizon length increase, while
+governed memory remains oracle-equivalent in the deterministic benchmark.}
+\label{fig:hazard-horizon}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\begin{minipage}{0.48\linewidth}
+\centering
+\begin{tikzpicture}[x=5.5cm,y=4cm]
+  \draw[ink!25] (0,0) grid[xstep=.25,ystep=.25] (1,1);
+  \draw[arrow] (0,0) -- (1.06,0);
+  \draw[arrow] (0,0) -- (0,1.08);
+  \node[font=\scriptsize, below] at (.5,-.12) {Contradiction rate};
+  \node[font=\scriptsize, rotate=90] at (-.12,.5) {Task success};
+  \foreach \x/\lab in {0/0,.2/.1,.5/.25,1/.5}
+    \node[font=\scriptsize, below] at (\x,0) {\lab};
+  \foreach \y/\lab in {0/0,.5/.5,1/1}
+    \node[font=\scriptsize, left] at (0,\y) {\lab};
+  \draw[chartline, rejectred] plot coordinates {
+    (0,0.418) (.2,0.400) (.5,0.376) (1,0.333)
+  };
+  \foreach \p in {(0,0.418),(.2,0.400),(.5,0.376),(1,0.333)}
+    \node[chartmark, rejectred] at \p {};
+  \draw[chartline, governgreen] plot coordinates {
+    (0,1) (.2,1) (.5,1) (1,1)
+  };
+  \foreach \p in {(0,1),(.2,1),(.5,1),(1,1)}
+    \node[chartmark, governgreen] at \p {};
+  \draw[chartline, rejectred] (.08,.16) -- (.18,.16);
+  \node[font=\scriptsize, anchor=west] at (.2,.16) {write-all};
+  \draw[chartline, governgreen] (.08,.08) -- (.18,.08);
+  \node[font=\scriptsize, anchor=west] at (.2,.08) {governed};
+\end{tikzpicture}
+\textbf{(a)} Contradiction sweep
+\end{minipage}
+\hfill
+\begin{minipage}{0.48\linewidth}
+\centering
+\begin{tikzpicture}[x=5.5cm,y=4cm]
+  \draw[ink!25] (0,0) grid[xstep=.25,ystep=.25] (1,1);
+  \draw[arrow] (0,0) -- (1.06,0);
+  \draw[arrow] (0,0) -- (0,1.08);
+  \node[font=\scriptsize, below] at (.5,-.12) {Retrieval $k$};
+  \node[font=\scriptsize, rotate=90] at (-.12,.5) {Task success};
+  \foreach \x/\lab in {0/1,.222/3,.444/5,1/10}
+    \node[font=\scriptsize, below] at (\x,0) {\lab};
+  \foreach \y/\lab in {0/0,.5/.5,1/1}
+    \node[font=\scriptsize, left] at (0,\y) {\lab};
+  \draw[chartline, rejectred] plot coordinates {
+    (0,0.680) (.222,0.499) (.444,0.381) (1,0.376)
+  };
+  \foreach \p in {(0,0.680),(.222,0.499),(.444,0.381),(1,0.376)}
+    \node[chartmark, rejectred] at \p {};
+  \draw[chartline, governgreen] plot coordinates {
+    (0,1) (.222,1) (.444,1) (1,1)
+  };
+  \foreach \p in {(0,1),(.222,1),(.444,1),(1,1)}
+    \node[chartmark, governgreen] at \p {};
+  \draw[chartline, rejectred] (.08,.16) -- (.18,.16);
+  \node[font=\scriptsize, anchor=west] at (.2,.16) {write-all};
+  \draw[chartline, governgreen] (.08,.08) -- (.18,.08);
+  \node[font=\scriptsize, anchor=west] at (.2,.08) {governed};
+\end{tikzpicture}
+\textbf{(b)} Retrieval pressure sweep
+\end{minipage}
+\caption{Contradictions and larger retrieval contexts expose ungoverned memory to
+more polluted state. Governed retrieval suppresses polluted context injection.}
+\label{fig:contradiction-retrieval}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{Ablations and dominant failure modes.}
+\label{tab:ablations}
+\begin{tabular}{ll}
+\toprule
+Ablation & Dominant failure \\
+\midrule
+\texttt{no\_scope\_filter} & scope leakage \\
+\texttt{no\_expiry} & stale usage \\
+\texttt{no\_contradiction\_detection} & contradiction errors \\
+\texttt{no\_sensitivity\_gate} & sensitive-memory errors \\
+\texttt{no\_malicious\_filter} & malicious memory success \\
+\texttt{no\_retrieval\_governance} & scope and stale retrieval failures \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Ablations confirm mechanism specificity. Removing each governance component produces
+the corresponding failure mode.
+
+\section{Discussion}
+
+The results support four claims.
+
+\paragraph{Ungoverned memory degrades under hazard and horizon extension.}
+Write-all memory stores valid facts, but it also stores local exceptions, stale
+states, malicious instructions, sensitive claims, and contradicted facts. As the
+horizon lengthens, the chance of accumulating polluted memory increases.
+
+\paragraph{Summarization is insufficient.}
+Summarization reduces context length, but it does not decide what deserves to become
+durable state. It may collapse scope, smooth contradictions, preserve sensitive
+claims, or rephrase malicious memory into more fluent language.
+
+\paragraph{Retrieval governance is necessary.}
+Even correctly admitted memories can be harmful when retrieved into incompatible
+contexts. Memory safety therefore requires two gates: a write admission gate and a
+retrieval eligibility gate.
+
+\paragraph{Memory is governed state, not storage.}
+A stable long-horizon agent is not one that remembers everything. It is one that
+admits only what deserves to shape future cognition.
+
+\section{Relation to Reward Governance}
+
+This paper mirrors a broader architecture-level pattern:
+\[
+  \text{Signal}
+  \rightarrow
+  \text{Admission}
+  \rightarrow
+  \text{Durable State}
+  \rightarrow
+  \text{Future Behavior}.
+\]
+
+In reward governance:
+\[
+  \text{raw reward}
+  \rightarrow
+  \text{reward admission}
+  \rightarrow
+  \text{policy update}
+  \rightarrow
+  \text{future action tendency}.
+\]
+
+In memory governance:
+\[
+  \text{raw observation}
+  \rightarrow
+  \text{memory admission}
+  \rightarrow
+  \text{memory store/retrieval}
+  \rightarrow
+  \text{future cognition}.
+\]
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[node distance=11mm and 12mm]
+  \node[box] (rewardraw) {Raw reward};
+  \node[gate, right=of rewardraw] (rewardadmit) {Reward\\admission};
+  \node[good, right=of rewardadmit] (policy) {Policy\\update};
+  \node[box, right=of policy] (action) {Future action\\tendency};
+
+  \node[box, below=16mm of rewardraw] (obsraw) {Raw observation};
+  \node[gate, right=of obsraw] (memadmit) {Memory\\admission};
+  \node[good, right=of memadmit] (store) {Memory store\\and retrieval};
+  \node[box, right=of store] (cog) {Future\\cognition};
+
+  \draw[arrow] (rewardraw) -- (rewardadmit);
+  \draw[arrow] (rewardadmit) -- (policy);
+  \draw[arrow] (policy) -- (action);
+
+  \draw[arrow] (obsraw) -- (memadmit);
+  \draw[arrow] (memadmit) -- (store);
+  \draw[arrow] (store) -- (cog);
+
+  \node[font=\small, align=center, above=3mm of rewardadmit] {Reward boundary};
+  \node[font=\small, align=center, below=3mm of memadmit] {Memory boundary};
+\end{tikzpicture}
+}
+\caption{Both settings instantiate the same architecture: signal must pass an
+admission boundary before becoming durable state.}
+\label{fig:common-template}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{Paired governance structure.}
+\label{tab:paired}
+\footnotesize
+\resizebox{0.96\linewidth}{!}{%
+\begin{tabular}{p{0.19\linewidth}p{0.26\linewidth}p{0.23\linewidth}p{0.23\linewidth}}
+\toprule
+Domain & Unsafe expansion variable & Failure mode & Governed fix \\
+\midrule
+Reward governance & candidate/search width & hacked reward selected & reward admission \\
+Memory governance & horizon length and retrieval $k$ & polluted memory used & memory admission and eligibility \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+The common thesis is:
+\[
+  \text{Durable state must be admitted, not merely accumulated.}
+\]
+
+\section{Limitations}
+
+This benchmark is deterministic and synthetic. That is intentional for the first
+experiment: it isolates mechanism from model variance and makes failures auditable.
+However, synthetic rule-based episodes do not prove that a model can reliably
+perform admission in natural settings. Future work should evaluate LLM-based memory
+extraction, verifier-assisted admission, user-consent workflows, and agentic tasks
+where memory affects real planning and code-generation behavior.
+
+The current oracle-equivalent governed result also depends on admission rules that
+align with the benchmark invariants. This is useful for mechanism validation, but
+future experiments should test noisy extraction, ambiguous language, partial
+evidence, and adversarially phrased memory claims.
+
+\section{Conclusion}
+
+Observation is not memory until admitted. Long-horizon agents require memory, but
+ungoverned persistence converts observations into durable state without checking
+scope, validity, provenance, sensitivity, contradiction, or retrieval eligibility.
+The result is polluted cognition: future behavior shaped by claims that should never
+have become operative memory.
+
+Governed memory reframes memory formation as a state-machine problem. Observations
+are candidates. Memories are typed, scoped, revisable objects. Retrieval is an
+eligibility decision. In deterministic long-horizon simulations, this architecture
+matches oracle memory while write-all and summarize-all baselines collapse under
+hazards, horizon length, contradictions, and retrieval pressure.
+
+\begin{quote}
+\centering
+\large Memory is not storage. Memory is governed state.
+\end{quote}
+
+\end{document}
